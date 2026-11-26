@@ -250,7 +250,7 @@
   body.mob #garage .uprow .upbtn{font-size:.66em;min-height:3.2em;min-width:8em;padding:.4em .6em}
   body.mob #garage .uprow .upbtn.bulk{min-width:5.4em}
   body.mob #garage .vfxrow .upbtn{font-size:.66em;min-height:3.2em;padding:.4em .7em}
-  #garage>.coins{position:sticky;top:-.5em;z-index:7;padding:.25em .9em;border-radius:2em;
+  #garage>.coins{position:sticky;top:-.5em;z-index:7;pointer-events:none;padding:.25em .9em;border-radius:2em;
     background:rgba(20,16,32,.94);border:1px solid rgba(255,209,102,.45);box-shadow:0 .3em .8em rgba(0,0,0,.45)}
   .upbtn.poor{opacity:.5;filter:saturate(.35)}
   /* ---- settings ---- */
@@ -2125,7 +2125,7 @@ body.in-casino #stage{visibility:hidden;pointer-events:none}
         <button class="btn" id="casinobtn">HOUSE MONEY</button>
       </div>
       <button class="btn" id="go">START</button>
-      <span id="mbuild">build washout-42</span>
+      <span id="mbuild">build washout-43</span>
     </div>
   </div>
 
@@ -14815,7 +14815,7 @@ function startWave(n){
   round=0; nextRed=ri(2,3); wepSig=''; foeSig=''; rollWeather();
   spawnCrate(n%3===0);
   waveBreak=0;
-  toastT=0; beginTurn(0);
+  toastT=0; $('toast').style.opacity=0; beginTurn(0);
   toast('WAVE '+n+' — '+count+' HOSTILE'+(count>1?'S':'')+(lv?' · MK'+lv:''));
 }
 function clearWave(){
@@ -14836,6 +14836,10 @@ function update(dt){
      used to sit after the menu's early return, so a garage purchase was only
      written when the app went into the background (build 41). */
   if(saveDirty){ saveT+=dt; if(saveT>1.2){ saveT=0; saveProfile(); } }
+  /* the message fade runs on every screen. It sat at the bottom of update(),
+     after the menu's early return, so a message raised on a menu, the end
+     screen or the title card stayed up for good once build 42 drew it on top */
+  stepToast(dt);
   if(helpOpen||tut.pause||profOpen||paused) return;
   if(phase==='menu'||phase==='over'){
     if(introOpen&&phase==='menu'){ stepTitle(dt); return; }
@@ -14927,7 +14931,6 @@ function update(dt){
   flash=Math.max(0,flash-dt*2.2);
   radFlash=Math.max(0,radFlash-dt*.7);
   iceFlash=Math.max(0,iceFlash-dt*1.6);
-  if(toastT>0){ toastT-=dt; if(toastT<=0) $('toast').style.opacity=0; }
   updateHUD();
 }
 
@@ -19447,10 +19450,23 @@ function selectWep(i){
   if(!t.load[i]||t.load[i][1]<=0){ sfxTick(180,.1); return; }
   t.wep=i; sfxTick(660,.09); updateHUD();
 }
+const sheetUp=()=>!!document.querySelector('#stage>.sheet:not(.hide)');
 function toast(msg){
   if(!msg) return;
-  const el=$('toast'); el.textContent=msg; el.style.opacity=1; toastT=1.6;
-  el.classList.toggle('boxed', !!document.querySelector('#stage>.sheet:not(.hide)'));
+  /* the title card's demo battle talks to nobody: its "DIRECT HIT"s were
+     hidden behind the card until build 42 put messages on top */
+  if(introOpen&&phase==='menu') return;
+  const el=$('toast'), boxed=sheetUp();
+  el.textContent=msg; el.style.opacity=1; el.classList.toggle('boxed',boxed);
+  toastT=boxed?2.4:1.6;     // a menu message is read, not glanced at
+}
+function stepToast(dt){
+  if(!(toastT>0)) return;
+  toastT-=dt;
+  const el=$('toast');
+  if(toastT<=0){ el.style.opacity=0; return; }
+  /* a message from the last shot can still be up when the end screen opens */
+  const boxed=sheetUp(); if(el.classList.contains('boxed')!==boxed) el.classList.toggle('boxed',boxed);
 }
 function buildFoes(){
   const box=$('foes'); box.innerHTML='';
@@ -19873,7 +19889,7 @@ function buildProfile(){
       '<span class="ad">'+(ac.h?ac.h:(ac.hd&&!has?'':ac.d))+'</span>'+bar+'</span>';
     a.appendChild(d);
   }
-  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-42';
+  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-43';
   /* one listener on the grid does every CLAIM button in it */
   if(!a.dataset.claimWired){
     a.dataset.claimWired='1';
@@ -21270,6 +21286,7 @@ $('garage').addEventListener('click',ev=>{
       got++;
     }
     if(got) toast('BOUGHT '+got+' LEVEL'+(got===1?'':'S'));
+    else if(!plan.n) toast('NOT ENOUGH SCRAP');   // the label was drawn when you had more
     const who=(kind==='wep'?CLASSES[sel[0]].id:id);
     if(!refreshCard(who)){ buildGarage(); buildRacks(); }
     if(got) cardFx(who);
@@ -21277,25 +21294,26 @@ $('garage').addEventListener('click',ev=>{
   }
   if(kind==='unlock'){
     const c=CLASSES.find(x=>x.id===id);
-    if(spend(c.price)){ profile.owned[id]=true; sel[0]=CLASSES.indexOf(c); buildGarage(); buildRacks(); }
+    if(spend(c.price)){ profile.owned[id]=true; sel[0]=CLASSES.indexOf(c); buildGarage(); buildRacks(); toast(c.name.toUpperCase()+' IS YOURS'); }
   } else if(kind==='perk'){
     const u=tUp(id);
     if(u.perk>=PERKMAX) return;
-    if(spend(perkCost(id))){ u.perk++; if(!refreshCard(id)){ buildGarage(); buildRacks(); } cardFx(id); }
+    if(spend(perkCost(id))){ u.perk++; if(!refreshCard(id)){ buildGarage(); buildRacks(); } cardFx(id); toast('ABILITY \u2192 LEVEL '+u.perk); }
   } else if(kind==='vfx'){
     const f=VFX.find(v=>v.id===id);
     if(profile.fx.owned[id]){ profile.fx.active=profile.fx.active===id?null:id; sfxTick(900,.12); buildVfx(); }
-    else if(spend(f.c)){ profile.fx.owned[id]=true; profile.fx.active=id; buildVfx(); }
+    else if(spend(f.c)){ profile.fx.owned[id]=true; profile.fx.active=id; buildVfx(); toast(f.n.toUpperCase()+' BOUGHT \u00b7 EQUIPPED'); }
   } else if(kind==='wep'){
     const tid=CLASSES[sel[0]].id;
     if(wLv(tid,id)>=maxLvOf(id)) return;
     if(spend(wCost(tid,id))){ wBook(tid)[id]=wLv(tid,id)+1;
       if(!refreshCard(tid)) buildGarage();
-      cardFx(tid); }
+      cardFx(tid); toast(WEP[id].name.toUpperCase()+' \u2192 LEVEL '+wLv(tid,id)); }
   } else {
     const k=b.dataset.k, u=tUp(id);
     if(u[k]>=MAXLV) return;
-    if(spend(tCost(id,k))){ u[k]++; if(!refreshCard(id)){ buildGarage(); buildRacks(); } cardFx(id); }
+    if(spend(tCost(id,k))){ u[k]++; if(!refreshCard(id)){ buildGarage(); buildRacks(); } cardFx(id);
+      toast(((TRACKS.find(t=>t.k===k)||{n:k}).n)+' \u2192 LEVEL '+u[k]); }
   }
 });
 const TUT=[
@@ -21357,6 +21375,10 @@ function closeHelp(){
    Add an entry at the top with every build. House Money reads the same list
    through TANKDUEL.news, so it is written once. */
 const NEWS=[
+  {build:'washout-43', title:'Messages fade again · purchases say so',
+   notes:['Fixed: messages like "DIRECT HIT" popped up over the title screen, and the last message stayed stuck on the menu or the garage. The title screen\'s demo battle is quiet again, and every message fades after a couple of seconds wherever you are.',
+          'Every purchase in the garage now confirms itself, for example "AIR WING → LEVEL 3", so you can tell a tap worked.',
+          'Your scrap total at the top of the garage no longer blocks taps on a button scrolled underneath it.']},
   {build:'washout-42', title:'You can see what you can afford',
    notes:['Fixed: tapping an upgrade or a victory effect you could not afford seemed to do nothing. The "Not enough scrap" message was drawn behind the garage. It now shows on top and says how much more you need.',
           'Upgrades and victory effects you cannot afford yet are dimmed, and they light up again as soon as you have the scrap.',
