@@ -2125,7 +2125,7 @@ body.in-casino #stage{visibility:hidden;pointer-events:none}
         <button class="btn" id="casinobtn">HOUSE MONEY</button>
       </div>
       <button class="btn" id="go">START</button>
-      <span id="mbuild">build washout-43</span>
+      <span id="mbuild">build washout-44</span>
     </div>
   </div>
 
@@ -14700,7 +14700,7 @@ function quitPayout(){
   const base=55+Math.round(hpPct*160)+stats.crates*28+(gm==='wave'?Math.max(0,wave-1)*40:0);
   const c=Math.round(base*mul*titleMul()*PAYCUT);
   if(c<=0){ phase='menu'; return 0; }
-  profile.coins+=c;
+  profile.coins+=c; markSave();
   refreshCoins();
   toast('WITHDREW — +'+c+' SCRAP');
   phase='menu';
@@ -14840,6 +14840,10 @@ function update(dt){
      after the menu's early return, so a message raised on a menu, the end
      screen or the title card stayed up for good once build 42 drew it on top */
   stepToast(dt);
+  /* checked every frame: it used to be updated only from the match HUD, so
+     withdrawing (straight to the menu) left the drive strip live on top of the
+     menu and the garage, over Tutorial, Help and the garage's corner (build 44) */
+  mobileVisible();
   if(helpOpen||tut.pause||profOpen||paused) return;
   if(phase==='menu'||phase==='over'){
     if(introOpen&&phase==='menu'){ stepTitle(dt); return; }
@@ -19889,7 +19893,7 @@ function buildProfile(){
       '<span class="ad">'+(ac.h?ac.h:(ac.hd&&!has?'':ac.d))+'</span>'+bar+'</span>';
     a.appendChild(d);
   }
-  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-43';
+  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-44';
   /* one listener on the grid does every CLAIM button in it */
   if(!a.dataset.claimWired){
     a.dataset.claimWired='1';
@@ -21316,6 +21320,10 @@ $('garage').addEventListener('click',ev=>{
       toast(((TRACKS.find(t=>t.k===k)||{n:k}).n)+' \u2192 LEVEL '+u[k]); }
   }
 });
+/* A purchase is written the moment it is made, not on the lazy timer: that
+   timer counts game time (capped frames), so a slow phone could close the app
+   first. Runs after the buy handler above (same element, registered later). */
+$('garage').addEventListener('click',()=>{ if(saveDirty) saveProfile(); });
 const TUT=[
  {t:'WELCOME',b:'This is a turn-based artillery duel. You and a rookie CPU take turns lobbing shells at each other across destructible ground. Land enough of them and it is scrap.'},
  {t:'READING THE FIELD',b:'Top left is <b>your hull</b>, top right is <b>theirs</b>. The gauge between them is the <b>wind</b> — it pushes every shell in flight, so glance at it before you commit to a shot.'},
@@ -21375,6 +21383,9 @@ function closeHelp(){
    Add an entry at the top with every build. House Money reads the same list
    through TANKDUEL.news, so it is written once. */
 const NEWS=[
+  {build:'washout-44', title:'Withdrawing leaves the controls behind',
+   notes:['Fixed: after withdrawing from a match on a phone, the DRIVE strip stayed on top of the menu and the garage. It covered Tutorial and Help, and a tap in that corner of the garage went to the strip instead of the button under it.',
+          'Scrap from a withdrawal is saved straight away.']},
   {build:'washout-43', title:'Messages fade again · purchases say so',
    notes:['Fixed: messages like "DIRECT HIT" popped up over the title screen, and the last message stayed stuck on the menu or the garage. The title screen\'s demo battle is quiet again, and every message fades after a couple of seconds wherever you are.',
           'Every purchase in the garage now confirms itself, for example "AIR WING → LEVEL 3", so you can tell a tap worked.',
@@ -22248,7 +22259,10 @@ function mobileVisible(){
   const m=$('mobile');
   if(!m) return;
   const show=mobile&&phase!=='menu'&&phase!=='over'&&!introOpen;
+  if(m.classList.contains('hide')!==show) return;
   m.classList.toggle('hide',!show);
+  /* a drive that was under way lets go with it */
+  if(!show){ held.l=0; held.r=0; mDrive=null; const st=$('mdrive'); if(st) st.classList.remove('on'); }
 }
 
 function wireMobile(){
@@ -22502,6 +22516,8 @@ function refreshTank(){
 }
 window.addEventListener('resize',resize);
 window.addEventListener('beforeunload',()=>{ if(saveDirty) saveProfile(); });
+/* an installed iPhone app never sees beforeunload; pagehide is what it gets */
+window.addEventListener('pagehide',()=>{ if(saveDirty) saveProfile(); });
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&saveDirty) saveProfile(); });
 requestAnimationFrame(loop);
 })();
