@@ -2125,7 +2125,7 @@ body.in-casino #stage{visibility:hidden;pointer-events:none}
         <button class="btn" id="casinobtn">HOUSE MONEY</button>
       </div>
       <button class="btn" id="go">START</button>
-      <span id="mbuild">build washout-44</span>
+      <span id="mbuild">build washout-45</span>
     </div>
   </div>
 
@@ -6956,6 +6956,22 @@ let blitz=false;
    never ends. Built on top of the duel so every weapon behaves exactly as it
    does in a real match. sbDummy is the hull the dummy is fielding. */
 let sandbox=false, sbDummy=0, sbAttack=false, sbInf=false;
+/* Sandbox "Infinite abilities": whatever your hull spends comes straight back.
+   Only your own tank — the dummy's abilities run as normal. Chance-based perks
+   (Viper, Aegis, Corsair, Rift…) have nothing to recharge and are untouched. */
+let sbInfAb=false;
+const sbInfFor=t=>sandbox&&sbInfAb&&!!t&&!!t.human;
+function sbTopUp(t,dt){
+  if(t.cls.charge){                       // All-In: Payback loaded, Second Wind full
+    if(t.pay<payRounds(t)) t.pay=payRounds(t);
+    t.payHit=false;
+    if(t.deters<5) t.deters=5;
+  }
+  if(t.cls.volt&&t.volt<100) t.volt=100;  // Dynamo: straight back to a full charge
+  if(t.flares<2) t.flares=2;              // extra flares from crates are kept
+  /* Quartermaster: a fallen sapper is replaced at once, up to its usual line */
+  if(t.cls.deploy){ t._sbSap=(t._sbSap||0)-dt; if(t._sbSap<=0){ t._sbSap=.6; deploySapper(t); } }
+}
 /* which dummy the hull buttons change, when there is more than one (an index into tanks) */
 let sbPick=-1;
 /* how well the dummy shoots when it is allowed to: degrees of error either way */
@@ -7514,7 +7530,9 @@ function damage(t,amount,kind,src){
     }
   }
   let evaded=false;
-  if(t.cls.evade&&kind!=='burn'&&kind!=='rad'&&kind!=='pillar'&&RND()<.25+.08*(t.perkLv||0)){
+  /* the roll is always made, so the sandbox switch never shifts the shared
+     stream; with Infinite abilities on, a sandbox Viper dodges every hit */
+  if(t.cls.evade&&kind!=='burn'&&kind!=='rad'&&kind!=='pillar'&&(RND()<.25+.08*(t.perkLv||0)||sbInfFor(t))){
     amt*=.3; evaded=true;
     /* it is not there when the hit lands: a snap sideways, away from whoever
        fired, and back — too quick to follow, so it leaves images behind */
@@ -7524,6 +7542,13 @@ function damage(t,amount,kind,src){
       if(t.x+dir*DODGE_REACH<26||t.x+dir*DODGE_REACH>W-26) dir=-dir;
       t.dodgeT=tNow; t.dodgeDir=dir; t.dodgeImg=null;
       sfxWhoosh(1);
+    }
+    /* …and completely: nothing lands, not even the 1-point minimum */
+    if(sbInfFor(t)){
+      /* one word per beat, so a hail of bomblets or a squeeze does not stack them */
+      if(!(t._dodgedT>tNow-.35)){ t._dodgedT=tNow;
+        floats.push({x:t.x,y:terrainAt(t.x)-84,txt:'DODGED',t:0,life:1.1,c:'#8de06a',big:true}); }
+      updateHUD(); return;
     }
   }
   if(t.plateT>0){ amt*=.5; }          // three bars: bolted-on plating
@@ -9767,7 +9792,7 @@ function stepBattery(dt){
     if(!free&&phase!=='aim'&&resolved()) continue;
     t.batT+=dt;
     if(t.batT<rate) continue;
-    if(!free&&(t.batN||0)>=battCap(t)) continue;
+    if(!free&&(t.batN||0)>=battCap(t)&&!sbInfFor(t)) continue;
     const foe=free?nearestFoe(t.i,t.x):cur;
     if(!foe||foe.hidden||foe.dead) continue;
     t.batT=0; t.batN=(t.batN||0)+1;
@@ -12895,7 +12920,7 @@ function secondWind(s,dt){
     if(d>330) continue;
     /* the free five, then whatever the toggle is set to */
     let pull=false;
-    if(t.deters>0){ t.deters--; }
+    if(t.deters>0&&!(t.pullOn&&sbInfFor(t))){ t.deters--; }
     else if(t.pullOn){ pull=RND()<PULL_ODDS[Math.min(3,t.perkLv||0)]; }
     else continue;
     s.windDone=1;
@@ -13682,6 +13707,7 @@ function stepTanks(dt){
     t.flareT=Math.max(0,t.flareT-dt);
     t.shieldT=Math.max(0,t.shieldT-dt);
     t.riftT=Math.max(0,t.riftT-dt);
+    if(sbInfFor(t)&&!t.dead&&!introOpen) sbTopUp(t,dt);
     t.aaT=Math.max(0,(t.aaT||0)-dt);
     t.shown+=(t.hp-t.shown)*Math.min(1,dt*6);
     if(t.dead){ t.falling=false; t.lift=null; continue; }
@@ -14183,7 +14209,7 @@ function beginTurn(i){
   /* the Bastion plants cover on its first turn and every fifth round after */
   if(t.cls.medic&&!t.dead){
     t.aidT=(t.aidT||0)+1;
-    if((t.aidT-1)%5===0) deployAid(t);
+    if((t.aidT-1)%5===0||sbInfFor(t)) deployAid(t);
   }
   if(t.shelter){
     t.shelter.rounds--;
@@ -14227,7 +14253,7 @@ function blitzUpkeep(t){
   }
   if(t.cls.medic&&!t.dead){
     t.aidT=(t.aidT||0)+1;
-    if((t.aidT-1)%5===0) deployAid(t);
+    if((t.aidT-1)%5===0||sbInfFor(t)) deployAid(t);
   }
   if(t.shelter){ t.shelter.rounds--; if(t.shelter.rounds<=0) t.shelter=null; }
   if(!t.dead){
@@ -14367,6 +14393,7 @@ function sbBuild(){
     '<button class="sbb" id="sbwindauto" style="flex:0 0 auto;padding:8px 12px">Auto</button></div>'+
     '<div class="sbl">CONTROLS</div>'+
     '<div class="sbrow"><button class="sbb" id="sbreset">Reset dummy</button><button class="sbb" id="sbground">New terrain</button></div>'+
+    '<div class="sbrow"><button class="sbb tog" id="sbinfab"></button></div>'+
     '<div class="sbrow"><button class="sbb" id="sbcharge">Charge abilities</button><button class="sbb" id="sbheal">Heal me</button></div>'+
     '<div class="sbrow"><button class="sbb leave" id="sbleave">Leave sandbox</button></div>';
   document.body.appendChild(btn); document.body.appendChild(pan);
@@ -14403,6 +14430,9 @@ function sbBuild(){
     me.pay=payRounds(me); me.volt=100; me.voltArmed=false;
     toast('ABILITIES CHARGED'); updateHUD();
   });
+  pan.querySelector('#sbinfab').addEventListener('click',()=>{ sbInfAb=!sbInfAb;
+    const me=tanks.find(t=>t.human); if(sbInfAb&&me&&!me.dead) sbTopUp(me,0);
+    sbFill(); toast(sbInfAb?'INFINITE ABILITIES \u2014 THEY RECHARGE AT ONCE':'ABILITIES RECHARGE NORMALLY'); updateHUD(); });
   pan.querySelector('#sbheal').addEventListener('click',()=>{ const me=tanks.find(t=>t.human); if(me){ sbFresh(me); toast('HEALED'); } });
   pan.querySelector('#sbleave').addEventListener('click',()=>{ pan.classList.add('hide'); $('menubtn').click(); });
   sbUI={btn,pan};
@@ -14442,6 +14472,8 @@ function sbFill(){
   const atk=sbUI.pan.querySelector('#sbatk'), inf=sbUI.pan.querySelector('#sbinf');
   atk.textContent='Dummy attacks: '+(sbAttack?'ON':'OFF'); atk.classList.toggle('on',sbAttack);
   inf.textContent='Infinite health: '+(sbInf?'ON':'OFF'); inf.classList.toggle('on',sbInf);
+  const ia=sbUI.pan.querySelector('#sbinfab');
+  ia.textContent='Infinite abilities: '+(sbInfAb?'ON':'OFF'); ia.classList.toggle('on',sbInfAb);
   const n=tanks.filter(t=>t.dummy).length;
   sbUI.pan.querySelector('#sbspawn').textContent='Spawn bot ('+n+'/'+(SB_MAX-1)+')';
   sbUI.pan.querySelector('#sbaim').textContent='Dummy aim: '+SB_AIMS[sbAim][0];
@@ -19630,7 +19662,7 @@ function updateHUD(){
   const showMods=showRoll||showVolt||showWind;
   const msig=showMods?('m'+lv+t.mods.mode+(showRoll?'R':'')+
     (showVolt?('v'+Math.round(t.volt)+(t.voltArmed?'A':'')):'')+
-    (showWind?('w'+t.deters+(t.pullOn?'P':'T')+(t.perkLv||0)):'')):'';
+    (showWind?('w'+t.deters+(t.pullOn?'P':'T')+(t.perkLv||0)+(sbInfFor(t)?'I':'')):'')):'';
   if(modsEl.dataset.sig!==msig){
     modsEl.dataset.sig=msig;
     modsEl.innerHTML='';
@@ -19643,8 +19675,10 @@ function updateHUD(){
     }
     if(showWind){
       const b=document.createElement('button');
-      b.className='pill'+(t.deters<=0&&t.pullOn?' on':'');
-      b.textContent = t.deters>0 ? ('\u{1F6E1} '+t.deters+' FREE TURN'+(t.deters===1?'':'S'))
+      const inf=sbInfFor(t);
+      b.className='pill'+((t.deters<=0||inf)&&t.pullOn?' on':'');
+      b.textContent = inf ? (t.pullOn ? '\u{1F9F2} PULL IN (G)' : '\u{1F6E1} TURN AWAY \u221E (G)')
+                    : t.deters>0 ? ('\u{1F6E1} '+t.deters+' FREE TURN'+(t.deters===1?'':'S'))
                     : t.pullOn ? '\u{1F9F2} PULL IN (G)' : '\u{1F6E1} TURN AWAY (G)';
       b.addEventListener('click',()=>toggleWind(t));
       modsEl.appendChild(b);
@@ -19893,7 +19927,7 @@ function buildProfile(){
       '<span class="ad">'+(ac.h?ac.h:(ac.hd&&!has?'':ac.d))+'</span>'+bar+'</span>';
     a.appendChild(d);
   }
-  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-44';
+  $('achcount').textContent='\u00b7 '+got+' of '+listed+(waiting?'  \u00b7  '+waiting+' to claim':'')+'  \u00b7  build washout-45';
   /* one listener on the grid does every CLAIM button in it */
   if(!a.dataset.claimWired){
     a.dataset.claimWired='1';
@@ -21383,6 +21417,11 @@ function closeHelp(){
    Add an entry at the top with every build. House Money reads the same list
    through TANKDUEL.news, so it is written once. */
 const NEWS=[
+  {build:'washout-45', title:'Sandbox: infinite abilities',
+   notes:['New in the sandbox panel: Infinite abilities. Turn it on and whatever your tank spends comes straight back.',
+          'All-In: Payback is always loaded, Second Wind never runs out of free turn-aways, and you can switch to pulling shells in at any time. Dynamo: back to a full charge after every discharge. Bastion: plants its cover every turn. Quartermaster: a fallen sapper is replaced at once. Marshal: the rear battery has no limit per turn. Every tank: flares refill.',
+          'Viper: with the switch on, it dodges every hit completely and takes no damage. Burning ground and fallout still hurt.',
+          'Only your own tank: the dummy\'s abilities work as normal.']},
   {build:'washout-44', title:'Withdrawing leaves the controls behind',
    notes:['Fixed: after withdrawing from a match on a phone, the DRIVE strip stayed on top of the menu and the garage. It covered Tutorial and Help, and a tap in that corner of the garage went to the strip instead of the button under it.',
           'Scrap from a withdrawal is saved straight away.']},
@@ -21534,7 +21573,7 @@ function toggleWind(t){
   if(phase!=='aim') return;
   if(!t||t.dead||!t.cls.charge||!t.human) return;
   if((t.perkLv||0)<1){ toast('SECOND WIND IS NOT UPGRADED'); return; }
-  if(t.deters>0){ toast(t.deters+' FREE TURNS LEFT FIRST'); return; }
+  if(t.deters>0&&!sbInfFor(t)){ toast(t.deters+' FREE TURNS LEFT FIRST'); return; }
   t.pullOn=!t.pullOn;
   const odds=Math.round(PULL_ODDS[Math.min(3,t.perkLv||0)]*100);
   toast(t.pullOn?('PULLING THEM IN \u2014 '+odds+'%'):'TURNING THEM AWAY');
